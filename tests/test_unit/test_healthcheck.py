@@ -191,3 +191,66 @@ class LazyEnvironmentDumpTest(BasicEnvironmentDumpTest):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DetailsPasswordTest(unittest.TestCase):
+    def test_private_output_is_request_scoped(self):
+        app = flask.Flask(__name__)
+        password = "fixture:é"
+        app.config["HEALTHCHECK_DETAILS_PASSWORD"] = password
+        health = HealthCheck(app, "/healthcheck")
+        calls = []
+
+        def dependency():
+            calls.append(health.details_authorized)
+            return False, "private diagnostic"
+
+        health.add_check(dependency)
+        client = app.test_client()
+        with self.assertLogs(app.logger, "ERROR") as logs:
+            for accept in ("application/json", "text/html"):
+                for supplied in (None, "wrong", password, None):
+                    unlocked = supplied == password
+                    response = client.get(
+                        "/healthcheck",
+                        headers={"Accept": accept},
+                        auth=("healthcheck", supplied) if supplied else None,
+                    )
+                    self.assertEqual(response.status_code, 500)
+                    self.assertEqual(b"private diagnostic" in response.data, unlocked)
+                    self.assertTrue(response.cache_control.no_store)
+                    self.assertIn("Authorization", response.vary)
+                    self.assertFalse(health.details_authorized)
+                    if accept == "text/html":
+                        marker = b'id="lock-details"' if unlocked else b'id="unlock-details"'
+                        self.assertIn(marker, response.data)
+        self.assertEqual(calls, [False, True, True])
+        self.assertNotIn("private diagnostic", str(logs.output))
+        self.assertEqual(health.run_fresh()["dependency"]["output"], "Password required")
+
+        private = health.run_fresh(include_details=True)
+        self.assertTrue(calls[-1])
+        self.assertFalse(health.details_authorized)
+        self.assertEqual(private["dependency"]["output"], "private diagnostic")
+        self.assertEqual(health.cache["dependency"]["output"], "Password required")
+        self.assertNotIn(b"private diagnostic", client.get("/healthcheck").data)
+
+        def broken():
+            raise RuntimeError("private exception")
+
+        health.add_check(broken)
+        diagnostic = health.run_fresh(include_details=True)
+        self.assertEqual(diagnostic["broken"]["output"], "RuntimeError: private exception")
+        self.assertNotIn(b"private exception", client.get("/healthcheck").data)
+
+    def test_optional_password(self):
+        app = flask.Flask(__name__)
+        for invalid in ("", "  ", 42):
+            with self.assertRaises(ValueError):
+                HealthCheck(details_password=invalid)
+        for path, password in (("/public", None), ("/protected", "example")):
+            health = HealthCheck(app, path, endpoint=path[1:], details_password=password)
+            health.add_check(lambda: (True, "diagnostic"))
+        client = app.test_client()
+        self.assertIn(b"diagnostic", client.get("/public").data)
+        self.assertNotIn(b"diagnostic", client.get("/protected").data)

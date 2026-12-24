@@ -102,6 +102,8 @@ def render_html(healthcheck, results):
     data = snapshot(healthcheck, results)
     return _templates.get_template("dashboard.html").render(
         data=data,
+        protected=healthcheck.details_protected,
+        unlocked=healthcheck.details_authorized,
         project=data["application"].get("PROJECT") or current_app.name,
         refresh_url=request.script_root + request.path,
         metadata=list(_metadata_rows(data["application"])),
