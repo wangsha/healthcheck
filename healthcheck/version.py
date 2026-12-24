@@ -42,8 +42,7 @@ def _python_version(text, setup):
         ):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
             if any(
-                isinstance(t, ast.Name) and t.id in ("__version__", "VERSION")
-                for t in targets
+                isinstance(t, ast.Name) and t.id in ("__version__", "VERSION") for t in targets
             ):
                 return node.value.value
 
@@ -58,9 +57,7 @@ def _read(path):
     if path.suffix == ".json":
         return json.loads(text).get("version")
     if path.name == "setup.cfg":
-        cfg = configparser.ConfigParser(
-            interpolation=None, inline_comment_prefixes=("#", ";")
-        )
+        cfg = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#", ";"))
         cfg.read_string(text)
         return cfg.get("metadata", "version", fallback=None)
     if path.suffix == ".py":
@@ -76,7 +73,7 @@ def discover_version(source):
     for candidate in candidates:
         try:
             value = _read(candidate)
-        except OSError, ValueError, SyntaxError, AttributeError, configparser.Error:
+        except (OSError, ValueError, SyntaxError, AttributeError, configparser.Error):
             continue
         if isinstance(value, str) and re.fullmatch(
             r"[a-zA-Z0-9][a-zA-Z0-9._+!-]*", value.strip()

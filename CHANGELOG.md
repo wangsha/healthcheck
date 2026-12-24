@@ -1,5 +1,12 @@
 # Healthcheck Changelog
 
+### Unreleased
+
+- Build the library and bundled dashboard with uv and PEP 621 metadata.
+- Test installed packages on Python 3.10 through 3.14.
+- Restore environment diagnostics without pip and mask secret and credential keys.
+- Keep each request's external cache local while checks are running.
+
 ### 1.3.1
 - Fix for 'Inappropriate ioctl for device' error on posix systems.
 
