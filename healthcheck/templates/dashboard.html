@@ -64,7 +64,7 @@ small,.labels {color:var(--muted)}
 label {position:relative;color:var(--muted);padding:13px 0;cursor:pointer;border-bottom:2px solid transparent}
 label:has(:checked) {color:var(--ink);border-color:var(--mint)}
 label:has(:disabled) {opacity:.55;cursor:default}
-input {position:absolute;width:1px;height:1px;opacity:0}
+input[type=radio] {position:absolute;width:1px;height:1px;opacity:0}
 label:has(:focus-visible) {outline:2px solid var(--green)}
 main:has(#failed:checked) .ok,main:has(#passed:checked) .bad {display:none}
 .grid {display:grid;align-items:center;grid-template-columns:minmax(0,1fr) 96px 180px 112px 85px 14px;gap:12px;padding:15px 0}
@@ -167,6 +167,12 @@ pre {font:13px/1.6 var(--mono);overflow-wrap:anywhere;white-space:pre-wrap;margi
   .clock {margin-top:8px;justify-content:space-between}
   .intro time {margin:0}
 }
+#unlock-details,.access {margin:14px 0;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#unlock-details input {min-width:0;flex:1;padding:9px 12px;border:1px solid var(--edge);background:var(--bg);color:var(--ink);font:14px var(--mono)}
+#unlock-details button,.access button {padding:10px 14px;border:0;background:var(--mint);color:#092417;font:12px var(--mono);cursor:pointer}
+#unlock-details button:disabled {opacity:.6;cursor:wait}
+#unlock-details [role=alert]:not(:empty) {width:100%;color:var(--red)}
+.access {justify-content:space-between}
 </style>
 </head>
 <body>
@@ -211,6 +217,17 @@ pre {font:13px/1.6 var(--mono);overflow-wrap:anywhere;white-space:pre-wrap;margi
       {% for result in data.results %}<span class="{{ 'success' if result.passed else 'failure' }}"></span>{% endfor %}
     </div>{% else %}No checks configured{% endif %}
   </article>
+  {% if protected %}
+    {% if unlocked %}
+    <div class="access"><span>Details unlocked for this view</span><button id="lock-details" type="button">Lock details</button></div>
+    {% else %}
+    <form id="unlock-details" method="post" autocomplete="off">
+      <input type="password" aria-label="Details password" placeholder="Details password" autocomplete="off" required>
+      <button type="submit">Unlock details</button>
+      <span role="alert"></span>
+    </form>
+    {% endif %}
+  {% endif %}
   <div class="line tools"><h2>Checks</h2>
     <div class="filters" role="radiogroup" aria-label="Filter checks">
       <label><input name="filter" type="radio" value="all" checked>All {{ s.total }}</label>
@@ -278,68 +295,122 @@ pre {font:13px/1.6 var(--mono);overflow-wrap:anywhere;white-space:pre-wrap;margi
   theme.value = ["light", "dark"].includes(savedTheme) ? savedTheme : "system";
   theme.addEventListener("change", () => remember("theme", theme.value));
 
-  const filters = document.querySelector(".filters");
-  const selectedFilter = preference("filter", "all");
-  const options = Array.from(filters.querySelectorAll("input"));
-  const active = options.find(input => !input.disabled && input.value === selectedFilter);
-  (active || options[0]).checked = true;
-  filters.addEventListener("change", event => remember("filter", event.target.value));
-
-  for (const section of document.querySelectorAll("details[data-section]")) {
-    const key = "section." + section.dataset.section;
-    // A changed check outcome starts with its server-rendered default.
-    const status = section.classList.contains("bad") ? "failed:" : "";
-    const saved = preference(key, null);
-    if (saved === status + "open" || saved === status + "closed") {
-      section.open = saved === status + "open";
-    } else if (saved !== null) {
-      remember(key, status + (section.open ? "open" : "closed"));
+  function bindDashboard() {
+    const form = document.getElementById("unlock-details");
+    const lock = document.getElementById("lock-details");
+    if (lock) {
+      const clearDetails = () => document.querySelector("main").replaceChildren();
+      lock.addEventListener("click", () => {
+        clearDetails();
+        location.reload();
+      });
+      window.addEventListener("pagehide", clearDetails, {once: true});
+      window.addEventListener("pageshow", event => {
+        if (event.persisted) location.reload();
+      });
     }
-    section.addEventListener("toggle", () => {
-      remember(key, status + (section.open ? "open" : "closed"));
+    if (form) form.addEventListener("submit", async event => {
+      event.preventDefault();
+      const input = form.querySelector("input");
+      const button = form.querySelector("button");
+      const message = form.querySelector("[role=alert]");
+      if (!window.isSecureContext) {
+        message.textContent = "Use HTTPS to unlock details.";
+        input.value = "";
+        return;
+      }
+      button.disabled = true;
+      button.textContent = "Checking…";
+      message.textContent = "";
+      try {
+        const bytes = new TextEncoder().encode("healthcheck:" + input.value);
+        input.value = "";
+        const response = await fetch(location.href, {
+          headers: {Accept: "text/html", Authorization: "Basic " + btoa(String.fromCharCode(...bytes))},
+          mode: "same-origin", redirect: "error", cache: "no-store"
+        });
+        // A failing health check still returns a valid dashboard with HTTP 500.
+        const page = new DOMParser().parseFromString(await response.text(), "text/html");
+        if (!page.querySelector("main #lock-details")) {
+          message.textContent = page.querySelector("#unlock-details") ?
+            "Incorrect password." : "Could not load details.";
+          input.focus();
+          return;
+        }
+        document.querySelector("main").replaceWith(page.querySelector("main"));
+        bindDashboard();
+      } catch {
+        message.textContent = "Could not load details.";
+      } finally {
+        button.disabled = false;
+        button.textContent = "Unlock details";
+      }
     });
-  }
 
-  // Leave server-rendered UTC intact when the browser cannot identify its zone.
-  let zone;
-  try {
-    zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  } catch {
-    return;
-  }
-  if (!zone) return;
+    const filters = document.querySelector(".filters");
+    const selectedFilter = preference("filter", "all");
+    const options = Array.from(filters.querySelectorAll("input"));
+    const active = options.find(input => !input.disabled && input.value === selectedFilter);
+    (active || options[0]).checked = true;
+    filters.addEventListener("change", event => remember("filter", event.target.value));
 
-  const zones = document.getElementById("zones");
-  const snapshot = document.getElementById("snapshot");
-  const pad = n => String(n).padStart(2, "0");
-  function format(date, utc) {
-    const hour = utc ? date.getUTCHours() : date.getHours();
-    const minutes = utc ? date.getUTCMinutes() : date.getMinutes();
-    const day = utc ? date.toISOString().slice(0, 10) :
-      [date.getFullYear(), pad(date.getMonth() + 1), pad(date.getDate())].join("-");
-    const clock = (hour % 12 || 12) + ":" + pad(minutes) + (hour < 12 ? " AM" : " PM");
-    return {clock, full: day + " · " + clock + " " + (utc ? "UTC" : zone)};
-  }
-
-  function render() {
-    const utc = zones.querySelector(":checked").value === "utc";
-    for (const element of document.querySelectorAll("time[datetime]")) {
-      const date = new Date(element.dateTime);
-      const shown = format(date, utc);
-      element.textContent = element === snapshot ? shown.full : shown.clock;
-      element.title = shown.full + " / " + format(date, !utc).full;
-      element.dataset.zone = utc ? " UTC" : "";
+    for (const section of document.querySelectorAll("details[data-section]")) {
+      const key = "section." + section.dataset.section;
+      // A changed check outcome starts with its server-rendered default.
+      const status = section.classList.contains("bad") ? "failed:" : "";
+      const saved = preference(key, null);
+      if (saved === status + "open" || saved === status + "closed") {
+        section.open = saved === status + "open";
+      } else if (saved !== null) {
+        remember(key, status + (section.open ? "open" : "closed"));
+      }
+      section.addEventListener("toggle", () => {
+        remember(key, status + (section.open ? "open" : "closed"));
+      });
     }
-    document.getElementById("checked-label").textContent = utc ? "Checked UTC" : "Checked local";
-  }
-  const selected = preference("timezone", "local") === "utc" ? "utc" : "local";
-  zones.querySelector('[value="' + selected + '"]').checked = true;
-  zones.addEventListener("change", event => {
-    remember("timezone", event.target.value);
+
+    // Leave server-rendered UTC intact when the browser cannot identify its zone.
+    let zone;
+    try {
+      zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    } catch {
+      return;
+    }
+    if (!zone) return;
+
+    const zones = document.getElementById("zones");
+    const snapshot = document.getElementById("snapshot");
+    const pad = n => String(n).padStart(2, "0");
+    function format(date, utc) {
+      const hour = utc ? date.getUTCHours() : date.getHours();
+      const minutes = utc ? date.getUTCMinutes() : date.getMinutes();
+      const day = utc ? date.toISOString().slice(0, 10) :
+        [date.getFullYear(), pad(date.getMonth() + 1), pad(date.getDate())].join("-");
+      const clock = (hour % 12 || 12) + ":" + pad(minutes) + (hour < 12 ? " AM" : " PM");
+      return {clock, full: day + " · " + clock + " " + (utc ? "UTC" : zone)};
+    }
+
+    function render() {
+      const utc = zones.querySelector(":checked").value === "utc";
+      for (const element of document.querySelectorAll("time[datetime]")) {
+        const date = new Date(element.dateTime);
+        const shown = format(date, utc);
+        element.textContent = element === snapshot ? shown.full : shown.clock;
+        element.title = shown.full + " / " + format(date, !utc).full;
+        element.dataset.zone = utc ? " UTC" : "";
+      }
+      document.getElementById("checked-label").textContent = utc ? "Checked UTC" : "Checked local";
+    }
+    const selected = preference("timezone", "local") === "utc" ? "utc" : "local";
+    zones.querySelector('[value="' + selected + '"]').checked = true;
+    zones.addEventListener("change", event => {
+      remember("timezone", event.target.value);
+      render();
+    });
     render();
-  });
-  render();
-  zones.hidden = false;
+    zones.hidden = false;
+  }
+  bindDashboard();
 })();
 </script>
 </body>

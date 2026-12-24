@@ -132,3 +132,32 @@ that check locally, run `uv sync --locked --no-editable` followed by
 `uv run --no-sync python -I -m pytest --import-mode=importlib`. Both the
 source archive and wheel are written to `dist/`. The dashboard template
 ships inside the package.
+
+### Optional password for check output
+
+```python
+import os
+from healthcheck import HealthCheck
+
+health = HealthCheck(
+    app, "/healthcheck", details_password=os.environ["HEALTHCHECK_DETAILS_PASSWORD"]
+)
+```
+
+Alternatively set Flask's `HEALTHCHECK_DETAILS_PASSWORD` before initialization.
+Omit both settings to keep existing behavior. Blank and non-string passwords are rejected.
+
+The dashboard accepts the password over HTTPS or on localhost. API clients can
+send HTTP Basic credentials with username `healthcheck` and the configured password.
+Missing or incorrect credentials preserve the monitoring status code and hide
+all check outputs in HTML and JSON. Names, status, timing and application metadata
+remain public. Keep sensitive values out of metadata.
+
+Unlocking runs fresh checks for one request without populating the shared cache.
+The dashboard does not persist the password. Checks that already redact their own
+output can inspect `health.details_authorized` during execution. Scheduled
+`run_fresh()` results are redacted by default when protection is enabled.
+Trusted server-side jobs can call `run_fresh(include_details=True)` to collect
+diagnostics without using the shared cache. Never publish these results or store
+them in a public cache. Redact the output on a separate copy before caching.
+Use HTTPS, rate-limit requests and exclude Authorization headers from logs.
