@@ -1,6 +1,10 @@
 # Healthcheck Changelog
 
-### Unreleased
+### 1.4.0
+
+- Publish as `python-healthcheck` while keeping the `healthcheck` import.
+- Add the HTML dashboard, application metadata, version discovery and check timings.
+- Support optional password protection and trusted server-side diagnostics.
 
 - Build the library and bundled dashboard with uv and PEP 621 metadata.
 - Test installed packages on Python 3.10 through 3.14.

@@ -1,12 +1,25 @@
-# Healthcheck
+# python-healthcheck
 
 Expose a Flask endpoint that runs dependency checks and returns JSON to
 monitoring clients or a self-contained dashboard to browsers.
 
+Frank Stratton created the original Healthcheck library at Runscope.
+[Sha (@wangsha)](https://github.com/wangsha) maintains this independent
+continuation under the MIT license. Thanks to the original author and all
+contributors. The original Runscope copyright is preserved in
+[LICENSE.txt](https://github.com/wangsha/healthcheck/blob/master/LICENSE.txt).
+
 ## Installation
 
-Use Python 3.10 or newer. Install from a checkout of this fork with
-`python -m pip install .` or `uv pip install .`.
+Use Python 3.10 or newer.
+
+```sh
+python -m pip install python-healthcheck
+```
+
+The import name remains `healthcheck`. If migrating, replace the old
+`healthcheck` dependency with `python-healthcheck` in a clean environment.
+Both distributions install the same Python module.
 
 ## Quick start
 

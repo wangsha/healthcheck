@@ -3,7 +3,7 @@ requires = ["uv_build>=0.12.0,<0.13"]
 build-backend = "uv_build"
 
 [project]
-name = "healthcheck"
+name = "python-healthcheck"
 version = "1.4.0"
 description = "Flask health checks with JSON responses and a browser dashboard"
 readme = "README.md"
@@ -11,6 +11,7 @@ requires-python = ">=3.10"
 license = "MIT"
 license-files = ["LICENSE.txt"]
 authors = [{ name = "Frank Stratton", email = "frank@runscope.com" }]
+maintainers = [{ name = "Sha", email = "wangsha@users.noreply.github.com" }]
 dependencies = [
     "flask>=2.2.5",
     "jinja2>=3.1",
@@ -26,6 +27,7 @@ Issues = "https://github.com/wangsha/healthcheck/issues"
 dev = ["pytest>=9,<10", "ruff>=0.15,<1"]
 
 [tool.uv.build-backend]
+module-name = "healthcheck"
 module-root = ""
 source-include = ["tests/**/*.py", "CHANGELOG.md"]
 
