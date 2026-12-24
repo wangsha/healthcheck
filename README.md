@@ -8,6 +8,59 @@ respond to HTTP requests. The Healthcheck functions are exposed via a user
 defined flask route so you can use an external monitoring application (monit,
 nagios, Runscope, etc.) to check the status and uptime of your application.
 
+### Browser dashboard
+
+```python
+from flask import Flask
+from healthcheck import HealthCheck
+
+app = Flask(__name__)
+health = HealthCheck(app, "/healthcheck")
+```
+
+Existing routes automatically serve the dashboard when the browser prefers
+HTML. No registration call is needed. Requests with no Accept header, wildcard
+requests, and JSON clients keep their existing response handlers. Custom
+HTTP status codes apply to both formats. The HTML renderer uses the original
+check results, so keep sensitive data out of checks and protect the route
+itself if access is restricted.
+
+Optionally pass an `application` callback to `HealthCheck` for public metadata
+such as PROJECT, VERSION, hostname, STAGE, AWS_REGION or custom fields.
+For a strict style and script CSP, supply `nonce=` with your per-request nonce callback.
+The theme follows the browser by default. Choose Light or Dark to override it for the page.
+A Local / UTC switch defaults to the browser’s time zone. Dashboard times use a 12-hour clock with minutes and AM/PM. UTC is retained
+in tooltips, JSON, and the HTML fallback when scripting or zone detection is
+unavailable. The dashboard remembers theme and time zone choices in localStorage under
+`healthcheck.theme` and `healthcheck.timezone` for this origin.
+The active filter (`healthcheck.filter`) and the open or closed state of checks,
+Application, and Raw JSON (`healthcheck.section.*`) are also saved. Check
+preferences use the original checker name and reset when its result changes.
+An unavailable filter falls back to All. No check output is saved. If storage is
+unavailable, controls still work until reload. No browser settings are sent to the server. No external assets are used. Only include output safe for the
+endpoint's audience.
+
+The dashboard puts additional callback fields in a collapsible **Application**
+section. Labels are formatted for display. Hover to see the original key.
+Nested objects and arrays appear as formatted JSON. The section is hidden
+when all fields are already in the header. Only supply public values. The
+callback data also appears in full in the JSON response.
+
+### Version discovery
+
+An explicit nonempty `VERSION` from the application callback wins. Otherwise the
+dashboard checks the Flask app directory (for a Python package, its parent first)
+once per app root. Set `HealthCheck(app, "/healthcheck", version_source=path)` to limit
+discovery to a project directory or a single file. Missing versions are omitted.
+
+Use `from healthcheck import discover_version` and `discover_version(path)` for
+startup metadata outside the dashboard. The search order is `pyproject.toml`
+(project, then Poetry), `setup.cfg` (metadata), `package.json`, `VERSION`,
+`VERSION.txt`, `version.txt`, `setup.py`, `_version.py`, `version.py`, and
+`__init__.py`. Python files are parsed for literal `setup(version=...)`,
+`__version__`, or `VERSION` values without executing code. Missing, malformed,
+and dynamic versions are skipped. The helper returns `None` if nothing matches.
+
 New in version 1.1: Healthcheck also gives you a simple Flask route to view
 information about your application's environment. By default, this includes
 data about the operating system, the Python environment, the current process,

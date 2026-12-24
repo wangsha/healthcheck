@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Service health · {{ project }}</title>
+<style{% if nonce %} nonce="{{ nonce }}"{% endif %}>
+:root {
+  color-scheme:light dark;
+  --bg:light-dark(#faf9f5,#0e0e0e);
+  --ink:light-dark(#22221f,#e9e1cd);
+  --muted:light-dark(#66645b,#aaa391);
+  --edge:light-dark(#deddd5,#30302d);
+  --green:light-dark(#087347,#54d698);
+  --red:light-dark(#b33928,#ff917c);
+  --mint:#49d18e;
+  --mono:ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;
+}
+:root:has(option[value="light"]:checked) {color-scheme:light}
+:root:has(option[value="dark"]:checked) {color-scheme:dark}
+* {box-sizing:border-box}
+body {
+  margin:0;color:var(--ink);background:var(--bg);
+  font:400 15px/1.45 "Helvetica Neue",Arial,sans-serif;
+  font-variant-numeric:tabular-nums;
+}
+main,nav {width:min(1060px,90%);margin:auto}
+header {border-bottom:1px solid var(--edge)}
+nav,.line,.brand,.actions,a,.filters,.badge,.duration,.raw summary {display:flex;align-items:center;gap:10px}
+nav,.line {justify-content:space-between}
+nav {height:62px}
+.brand {font-weight:600;letter-spacing:.15em;font-size:13px;text-transform:uppercase;overflow-wrap:anywhere}
+.logo {width:24px;height:24px;padding:2px;border:2px solid;flex:none}
+.muted,time,.chevron {color:var(--muted)}
+.actions {flex:none;gap:16px}
+a,select,label,.labels,small,.badge,.raw summary {
+  font:400 11px/1.4 var(--mono);letter-spacing:.055em;text-transform:uppercase
+}
+select {border:0;background:var(--bg);color:var(--muted);height:36px;cursor:pointer}
+a {color:#092417;background:var(--mint);padding:0 14px;height:36px;text-decoration:none}
+a:hover {background:#65e3a8}
+.intro {margin:32px 0 20px;flex-wrap:wrap;align-items:end}
+h1,h2 {font-weight:400;letter-spacing:-.035em;line-height:1.1;margin:0}
+h1 {font-size:clamp(34px,4.1vw,50px);margin-bottom:8px}
+h1 span {color:var(--muted)}
+h2 {font-size:24px}
+.intro .muted,.intro time {font:12px/1.5 var(--mono);overflow-wrap:anywhere}
+.overview {
+  border:1px solid var(--edge);padding:22px 26px;
+  background:radial-gradient(light-dark(#1714070c,#f2e5bd10) .6px,transparent .8px) 0 0/5px 5px;
+}
+.metrics {display:grid;grid-template-columns:1fr 1fr 1.3fr}
+.metric {display:grid;gap:6px}
+.metric+.metric {border-left:1px solid var(--edge);padding-left:12%}
+.metric b {font-size:clamp(24px,3vw,34px);font-weight:400;letter-spacing:-.035em;line-height:1.15}
+.metric em {font:400 15px var(--mono);color:var(--muted)}
+small,.labels {color:var(--muted)}
+.split {display:flex;gap:4px;margin-top:20px}
+.split span {height:3px;flex:1;background:currentColor}
+.success {color:var(--green)}
+.failure {color:var(--red)}
+.tools {margin:30px 0 0;border-bottom:1px solid var(--edge)}
+.filters {gap:22px}
+label {position:relative;color:var(--muted);padding:13px 0;cursor:pointer;border-bottom:2px solid transparent}
+label:has(:checked) {color:var(--ink);border-color:var(--mint)}
+label:has(:disabled) {opacity:.55;cursor:default}
+input {position:absolute;width:1px;height:1px;opacity:0}
+label:has(:focus-visible) {outline:2px solid var(--green)}
+main:has(#failed:checked) .ok,main:has(#passed:checked) .bad {display:none}
+.grid {display:grid;align-items:center;grid-template-columns:minmax(0,1fr) 96px 180px 112px 85px 14px;gap:12px;padding:15px 0}
+.labels {padding-block:12px}
+summary {cursor:pointer;list-style:none}
+summary::-webkit-details-marker {display:none}
+.check,.raw {border-top:1px solid var(--edge)}
+summary:hover {background:light-dark(#00000006,#ffffff06)}
+.name {font-size:16px;letter-spacing:-.015em;overflow-wrap:anywhere}
+.badge {gap:7px}
+.badge::before {content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.duration,.grid time,.expires {font:12px/1.5 var(--mono)}
+.bar {width:68px;height:3px;background:var(--edge)}
+.bad .bar {color:var(--red)}
+.ok .bar {color:var(--green)}
+[open]>summary .chevron {transform:rotate(90deg)}
+.output {border-left:2px solid var(--green);padding:0 14px;margin:0 0 18px}
+.bad .output {border-color:var(--red)}
+.output small {display:block;margin-bottom:4px}
+pre {font:13px/1.6 var(--mono);overflow-wrap:anywhere;white-space:pre-wrap;margin:0}
+.metadata {border-top:1px solid var(--edge)}
+.metadata summary {display:flex;align-items:center;gap:10px;cursor:pointer;padding:16px 0;
+  font:400 11px/1.4 var(--mono);letter-spacing:.055em;text-transform:uppercase;color:var(--muted)}
+.metadata summary svg:last-child {margin-left:auto}
+.metadata dl {margin:0 0 16px}
+.metadata dl div {display:grid;grid-template-columns:clamp(108px,28%,225px) minmax(0,1fr);
+  gap:14px;padding:10px 0;border-top:1px solid var(--edge);overflow-wrap:anywhere}
+.metadata dt {font-size:14px;color:var(--muted)}
+.metadata dd {margin:0;white-space:pre-wrap;font:13px/1.55 var(--mono)}
+@media(max-width:440px) {
+  .metadata dl div {grid-template-columns:minmax(0,1fr);gap:4px}
+}
+.raw {margin-bottom:40px;border-bottom:1px solid var(--edge)}
+.raw summary {padding:16px 0;color:var(--muted)}
+.raw summary svg {margin-left:auto}
+.raw pre {padding:12px 0 24px}
+.key {color:light-dark(#174ea6,#93c5fd)}
+.text {color:light-dark(#00675d,#83dfca)}
+.number {color:var(--green)}
+.literal {color:var(--muted)}
+@media(max-height:800px) {
+  nav {height:54px}
+  .intro {margin:20px 0 16px}
+  .overview {padding:16px 20px}
+  .tools {margin-top:16px}
+  .grid {padding-block:11px}
+}
+@media(max-width:950px) {
+  .grid {grid-template-columns:minmax(0,1fr) 76px 94px 95px 80px 14px;gap:8px}
+  .bar {display:none}
+}
+@media(max-width:760px) {
+  .intro {display:block;margin:24px 0 18px}
+  .intro time {display:block;margin-top:3px}
+  .tools {margin-top:17px}
+  .filters {gap:15px}
+  .overview {padding:17px 16px}
+  .metric+.metric {padding-left:14px}
+  .split {margin-top:14px}
+  .labels {display:none}
+  .check:first-of-type {border:0}
+  .grid {grid-template-columns:auto auto 1fr auto;gap:9px 16px;padding:16px 0}
+  .name {grid-column:1/4;font-size:16px}
+  .chevron {grid-column:4;grid-row:1}
+  .grid time::after {content:attr(data-zone)}
+  .expires {justify-self:end}
+  .expires::before {content:"TTL "}
+  .output {padding-left:12px}
+  h2 {font-size:22px}
+}
+@media(max-width:540px) {
+  .brand {font-size:12px;gap:8px}
+  .actions {gap:10px}
+  a {font-size:0;padding:0 10px;gap:0}
+  .grid {gap:8px;grid-template-columns:auto auto 1fr 14px}
+  .grid time {grid-column:3/5;justify-self:end}
+  .expires {grid-column:1/5;justify-self:start;display:none}
+  .check[open] .expires {display:block}
+  .expires::before {content:"Cache expires in "}
+  .metric em {font-size:12px}
+  .metric b {font-size:23px}
+  .metrics {grid-template-columns:1fr 1fr 1.45fr}
+  .metric+.metric {padding-left:10px}
+  .metric small {letter-spacing:.015em}
+  .filters {gap:12px}
+}
+@media(max-width:365px) {
+  .overview {padding:13px 10px}
+  .metric b {font-size:20px}
+  .filters {gap:8px}
+  label {letter-spacing:0}
+  .grid time,.duration {font-size:11px}
+}
+.clock {display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px}
+#zones:not([hidden]) {display:flex;border:1px solid var(--edge)}
+#zones label {padding:6px 10px;border:0}
+#zones label:has(:checked) {background:var(--ink);color:var(--bg)}
+#zones label:has(:focus-visible) {outline:2px solid var(--mint)}
+@media(max-width:760px) {
+  .clock {margin-top:8px;justify-content:space-between}
+  .intro time {margin:0}
+}
+</style>
+</head>
+<body>
+{% macro short_time(iso) -%}
+  {%- set hour = iso[11:13]|int -%}
+  {{ hour % 12 or 12 }}:{{ iso[14:16] }} {{ 'PM' if hour >= 12 else 'AM' }}
+{%- endmacro %}
+{% set app = data.application %}
+{% set s = data.summary %}
+{% set version = app.VERSION|string if app.VERSION else "" %}
+{% set release = "v" ~ version if version and version[:1]|lower != "v" else version %}
+{% macro ms(value) -%}{{ '%.2f'|format(value) if value is not none else '—' }}{% if value is not none %} ms{% endif %}{%- endmacro %}
+{% macro arrow() %}<svg class="chevron" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="m5 2 6 6-6 6" stroke="currentColor" stroke-width="1.8" fill="none"/></svg>{% endmacro %}
+<header><nav>
+  <div class="brand"><svg class="logo" width="33" height="33" viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12h5l4-9 4 18 4-9h5" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linejoin="round"/></svg>{{ project }}</div>
+  <div class="actions">
+    <select id="theme" aria-label="Color theme">
+      <option value="system" selected>System</option>
+      <option value="light">Light</option>
+      <option value="dark">Dark</option>
+    </select>
+  <a aria-label="Refresh" href="{{ refresh_url }}"><svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M17 9a7 7 0 1 0-1 5M17 3v6h-6"/></svg>Refresh</a></div>
+</nav></header>
+<main>
+  <div class="line intro">
+    <div><h1>Service <span>health</span></h1><div class="muted">{{ [app.hostname,release,app.STAGE,app.AWS_REGION]|select|join(' · ') }}</div></div>
+    <div class="clock">
+      <time id="snapshot" datetime="{{ data.timestamp }}" title="{{ data.timestamp }}">{{ data.timestamp[:10] }} · {{ short_time(data.timestamp) }} UTC</time>
+      <div id="zones" role="radiogroup" aria-label="Time zone" hidden>
+        <label><input type="radio" name="zone" value="local" checked>Local</label>
+        <label><input type="radio" name="zone" value="utc">UTC</label>
+      </div>
+    </div>
+  </div>
+  <article class="overview">
+    <div class="metrics">
+      <div class="metric"><small>Passed</small><b class="success">{{ s.passed }}</b></div>
+      <div class="metric"><small>Failed</small><b class="{{ 'failure' if s.failed }}">{{ s.failed }}</b></div>
+      <div class="metric"><small>Total duration</small><b>{% if s.total_duration_ms is not none %}{{ '%.2f'|format(s.total_duration_ms) }} <em>ms</em>{% else %}—{% endif %}</b></div>
+    </div>
+    {% if s.total %}<div class="split" aria-hidden="true">
+      {% for result in data.results %}<span class="{{ 'success' if result.passed else 'failure' }}"></span>{% endfor %}
+    </div>{% else %}No checks configured{% endif %}
+  </article>
+  <div class="line tools"><h2>Checks</h2>
+    <div class="filters" role="radiogroup" aria-label="Filter checks">
+      <label><input name="filter" type="radio" value="all" checked>All {{ s.total }}</label>
+      <label><input name="filter" type="radio" id="failed" value="failed" {{ 'disabled' if not s.failed }}>Failed {{ s.failed }}</label>
+      <label><input name="filter" type="radio" id="passed" value="passed" {{ 'disabled' if not s.passed }}>Passed {{ s.passed }}</label>
+    </div>
+  </div>
+  <article>
+    <div class="grid labels"><span>Check name</span><span>Status</span><span>Duration</span><span id="checked-label">Checked UTC</span><span>Expires in</span></div>
+    {% for item in data.results %}
+    <details class="check {{ 'ok' if item.passed else 'bad' }}" {{ 'open' if not item.passed }} data-section="check:{{ item.checker }}">
+      <summary class="grid">
+        <span class="name" title="{{ item.checker }}">{{ item.checker|check_name }}</span>
+        <span class="badge {{ 'success' if item.passed else 'failure' }}">
+          {{ 'Passed' if item.passed else 'Failed' }}
+        </span>
+        <span class="duration">
+          <svg class="bar" height="3" aria-hidden="true"><rect width="{{ 100 * item.duration_ms / longest if longest and item.duration_ms else 0 }}%" height="3" rx="0" fill="currentColor"/></svg>
+          {{ ms(item.duration_ms) }}
+        </span>
+        <time data-zone=" UTC" datetime="{{ item.checked_at }}" title="{{ item.checked_at }}">{{ short_time(item.checked_at) }}</time>
+        <span class="expires muted">{{ item.expires_in_seconds }}s</span>{{ arrow() }}
+      </summary>
+      <div class="output"><small>Output</small><pre>{{ item.output if item.output is string else item.output|tojson(indent=2) }}</pre></div>
+    </details>
+    {% endfor %}
+  </article>
+  {% if metadata %}
+  <details class="metadata" data-section="application">
+    <summary>
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="var(--green)" aria-hidden="true">
+        <path d="M1 4 8 1l7 3-7 3zM1 8l7 3 7-3M1 12l7 3 7-3"/>
+      </svg>
+      Application {{ arrow() }}
+    </summary>
+    <dl>
+      {% for key, label, text in metadata %}
+      <div><dt title="{{ key }}">{{ label }}</dt><dd>{{ text }}</dd></div>
+      {% endfor %}
+    </dl>
+  </details>
+  {% endif %}
+  <details class="raw" data-section="json"><summary><span class="number">{ }</span> Raw JSON {{ arrow() }}</summary><pre>{{ highlighted_json|safe }}</pre></details>
+</main>
+<script{% if nonce %} nonce="{{ nonce }}"{% endif %}>
+(() => {
+  function preference(name, fallback) {
+    try {
+      return localStorage.getItem("healthcheck." + name) || fallback;
+    } catch {
+      return fallback;
+    }
+  }
+
+  function remember(name, value) {
+    try {
+      localStorage.setItem("healthcheck." + name, value);
+    } catch {
+      // Storage may be disabled. Controls still work for this page.
+    }
+  }
+
+  const theme = document.getElementById("theme");
+  const savedTheme = preference("theme", "system");
+  theme.value = ["light", "dark"].includes(savedTheme) ? savedTheme : "system";
+  theme.addEventListener("change", () => remember("theme", theme.value));
+
+  const filters = document.querySelector(".filters");
+  const selectedFilter = preference("filter", "all");
+  const options = Array.from(filters.querySelectorAll("input"));
+  const active = options.find(input => !input.disabled && input.value === selectedFilter);
+  (active || options[0]).checked = true;
+  filters.addEventListener("change", event => remember("filter", event.target.value));
+
+  for (const section of document.querySelectorAll("details[data-section]")) {
+    const key = "section." + section.dataset.section;
+    // A changed check outcome starts with its server-rendered default.
+    const status = section.classList.contains("bad") ? "failed:" : "";
+    const saved = preference(key, null);
+    if (saved === status + "open" || saved === status + "closed") {
+      section.open = saved === status + "open";
+    } else if (saved !== null) {
+      remember(key, status + (section.open ? "open" : "closed"));
+    }
+    section.addEventListener("toggle", () => {
+      remember(key, status + (section.open ? "open" : "closed"));
+    });
+  }
+
+  // Leave server-rendered UTC intact when the browser cannot identify its zone.
+  let zone;
+  try {
+    zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  } catch {
+    return;
+  }
+  if (!zone) return;
+
+  const zones = document.getElementById("zones");
+  const snapshot = document.getElementById("snapshot");
+  const pad = n => String(n).padStart(2, "0");
+  function format(date, utc) {
+    const hour = utc ? date.getUTCHours() : date.getHours();
+    const minutes = utc ? date.getUTCMinutes() : date.getMinutes();
+    const day = utc ? date.toISOString().slice(0, 10) :
+      [date.getFullYear(), pad(date.getMonth() + 1), pad(date.getDate())].join("-");
+    const clock = (hour % 12 || 12) + ":" + pad(minutes) + (hour < 12 ? " AM" : " PM");
+    return {clock, full: day + " · " + clock + " " + (utc ? "UTC" : zone)};
+  }
+
+  function render() {
+    const utc = zones.querySelector(":checked").value === "utc";
+    for (const element of document.querySelectorAll("time[datetime]")) {
+      const date = new Date(element.dateTime);
+      const shown = format(date, utc);
+      element.textContent = element === snapshot ? shown.full : shown.clock;
+      element.title = shown.full + " / " + format(date, !utc).full;
+      element.dataset.zone = utc ? " UTC" : "";
+    }
+    document.getElementById("checked-label").textContent = utc ? "Checked UTC" : "Checked local";
+  }
+  const selected = preference("timezone", "local") === "utc" ? "utc" : "local";
+  zones.querySelector('[value="' + selected + '"]').checked = true;
+  zones.addEventListener("change", event => {
+    remember("timezone", event.target.value);
+    render();
+  });
+  render();
+  zones.hidden = false;
+})();
+</script>
+</body>
+</html>

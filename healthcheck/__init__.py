@@ -5,9 +5,14 @@ import socket
 import sys
 import time
 import traceback
-from datetime import datetime
+from copy import copy
+from datetime import datetime, timezone
+from math import ceil
 
-from flask import current_app
+from flask import current_app, has_request_context
+from werkzeug.datastructures import Headers
+
+from .version import discover_version
 
 try:
     from functools import reduce
@@ -19,26 +24,48 @@ def basic_exception_handler(_, e):
     return False, str(e)
 
 
-def json_success_handler(results):
-    data = {
-        'hostname': socket.gethostname(),
-        'status': 'success',
-        'timestamp': time.time(),
-        'results': results,
+def format_results(results):
+    """Format a snapshot without modifying cached check timestamps."""
+    now = time.time()
+    checks = [
+        {
+            "checker": result["checker"],
+            "output": result["output"],
+            "passed": result["passed"],
+            "duration_ms": result.get("duration_ms"),
+            "checked_at": _utc_timestamp(result["timestamp"]),
+            "expires_in_seconds": max(0, ceil(result["expires"] - now)),
+        }
+        for result in results
+    ]
+    durations = [check["duration_ms"] for check in checks]
+    checks.sort(key=lambda result: result["passed"])
+    failed = [check["checker"] for check in checks if not check["passed"]]
+    return {
+        "status": "failure" if failed else "success",
+        "timestamp": _utc_timestamp(now),
+        "summary": {
+            "total": len(checks),
+            "passed": len(checks) - len(failed),
+            "failed": len(failed),
+            "total_duration_ms": None if None in durations else round(sum(durations), 3),
+        },
+        "failed_checks": failed,
+        "results": checks,
     }
 
+
+def _utc_timestamp(seconds):
+    return datetime.fromtimestamp(seconds, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _json_response(results):
+    data = format_results(results)
+    data["hostname"] = socket.gethostname()
     return json.dumps(data)
 
 
-def json_failed_handler(results):
-    data = {
-        'hostname': socket.gethostname(),
-        'status': 'failure',
-        'timestamp': time.time(),
-        'results': results,
-    }
-
-    return json.dumps(data)
+json_success_handler = json_failed_handler = _json_response
 
 
 def check_reduce(passed, result):
@@ -52,7 +79,10 @@ class HealthCheck(object):
                  failed_handler=json_failed_handler, failed_ttl=9,
                  exception_handler=basic_exception_handler, checkers=None,
                  log_on_failure=True, cache_handler=None,
-                 **options):
+                 application=None, nonce=None, version_source=None, **options):
+        self.application = application
+        self.nonce = nonce
+        self.version_source = version_source
         self.cache = dict()
         self.cache_handler = cache_handler
 
@@ -83,6 +113,22 @@ class HealthCheck(object):
     def add_check(self, func):
         self.checkers.append(func)
 
+    def run_fresh(self, success_ttl=None):
+        """Run all checks without reading shared cache or invoking HTTP handlers.
+
+        The caller owns the returned cache and any alert state.
+        """
+        runner = copy(self)
+        runner.log_on_failure = False
+        if success_ttl is not None:
+            runner.success_ttl = float(success_ttl)
+        return {check.__name__: runner.run_check(check) for check in self.checkers}
+
+    def json_response(self, results):
+        from .dashboard import snapshot
+
+        return current_app.json.dumps(snapshot(self, results), sort_keys=False)
+
     def check(self, *args, **kwargs):
         results = []
         if self.cache_handler:
@@ -96,24 +142,33 @@ class HealthCheck(object):
                 self.cache[key] = result
             results.append(result)
 
+        results.sort(key=lambda result: result["passed"])
         passed = reduce(check_reduce, results, True)
 
-        if passed:
-            message = "OK"
-            if self.success_handler:
-                message = self.success_handler(results)
-            headers = self.success_headers() if callable(self.success_headers) else self.success_headers
-            
-            return message, self.success_status, headers
-        else:
-            message = "NOT OK"
-            if self.failed_handler:
-                message = self.failed_handler(results)
-            headers = self.failed_headers() if callable(self.failed_headers) else self.failed_headers
+        from .dashboard import render_html, wants_html
 
-            return message, self.failed_status, headers
+        status = self.success_status if passed else self.failed_status
+        handler = self.success_handler if passed else self.failed_handler
+        configured = self.success_headers if passed else self.failed_headers
+        headers = Headers(configured() if callable(configured) else configured)
+        if not any("accept" in value.lower().split(", ") for value in headers.getlist("Vary")):
+            headers.add("Vary", "Accept")
+
+        if wants_html():
+            headers["Content-Type"] = "text/html; charset=utf-8"
+            headers["Cache-Control"] = "no-store"
+            return render_html(self, results), status, headers
+
+        if handler is _json_response and self.application and has_request_context():
+            handler = self.json_response
+        if handler == self.json_response:
+            headers["Content-Type"] = "application/json"
+            headers["Cache-Control"] = "no-store"
+        message = handler(results) if handler else ("OK" if passed else "NOT OK")
+        return message, status, headers
 
     def run_check(self, checker):
+        start = time.perf_counter()
         try:
             passed, output = checker()
         except Exception:
@@ -122,6 +177,7 @@ class HealthCheck(object):
             current_app.logger.exception(e)
             passed, output = self.exception_handler(checker, e)
 
+        duration_ms = round((time.perf_counter() - start) * 1000, 3)
         if not passed:
             msg = 'Health check "{}" failed with output "{}"'.format(checker.__name__, output)
             if self.log_on_failure:
@@ -136,6 +192,7 @@ class HealthCheck(object):
         result = {'checker': checker.__name__,
                   'output': output,
                   'passed': passed,
+                  'duration_ms': duration_ms,
                   'timestamp': timestamp,
                   'expire_at': "%s" % datetime.fromtimestamp(expires),
                   'expires': expires}
