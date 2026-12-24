@@ -47,9 +47,7 @@ def _metadata_rows(application):
         text = (
             str(value)
             if isinstance(value, str)
-            else current_app.json.dumps(
-                value, sort_keys=False, indent=2, ensure_ascii=False
-            )
+            else current_app.json.dumps(value, sort_keys=False, indent=2, ensure_ascii=False)
         )
         yield (key, label, text)
 
@@ -65,9 +63,7 @@ def _highlight(data):
                 kind = "success"
         return f'<span class="{kind}">{escape(value, quote=False)}</span>'
 
-    return _JSON_TOKEN.sub(
-        highlight, current_app.json.dumps(data, sort_keys=False, indent=4)
-    )
+    return _JSON_TOKEN.sub(highlight, current_app.json.dumps(data, sort_keys=False, indent=4))
 
 
 @lru_cache(maxsize=32)
@@ -91,9 +87,7 @@ def snapshot(healthcheck, results):
     data = format_results(results)
     checks = data.pop("results")
     metadata = (
-        healthcheck.application()
-        if healthcheck.application
-        else {"PROJECT": current_app.name}
+        healthcheck.application() if healthcheck.application else {"PROJECT": current_app.name}
     )
     if not metadata.get("VERSION"):
         release = _version(Path(current_app.root_path), healthcheck.version_source)

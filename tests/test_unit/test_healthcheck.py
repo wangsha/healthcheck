@@ -1,10 +1,10 @@
-from __future__ import with_statement
-
+import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import unittest
+
 import flask
-from healthcheck import HealthCheck, EnvironmentDump
+
+from healthcheck import EnvironmentDump, HealthCheck
 
 
 class VersionDiscoveryTest(unittest.TestCase):
@@ -44,9 +44,8 @@ class VersionDiscoveryTest(unittest.TestCase):
 
 
 class BasicHealthCheckTest(unittest.TestCase):
-
     def setUp(self):
-        self.path = '/h'
+        self.path = "/h"
         self.app = flask.Flask(__name__)
         self.hc = self._hc()
         self.client = self.app.test_client()
@@ -58,7 +57,9 @@ class BasicHealthCheckTest(unittest.TestCase):
         response = self.client.get(self.path)
         self.assertEqual(200, response.status_code)
         data = flask.json.loads(response.data)
-        self.assertEqual(data["summary"], {"total": 0, "passed": 0, "failed": 0, "total_duration_ms": 0})
+        self.assertEqual(
+            data["summary"], {"total": 0, "passed": 0, "failed": 0, "total_duration_ms": 0}
+        )
         self.assertEqual(data["failed_checks"], [])
         self.assertIn("hostname", data)
         html = self.client.get(self.path, headers={"Accept": "text/html, */*;q=0.8"})
@@ -66,7 +67,9 @@ class BasicHealthCheckTest(unittest.TestCase):
         self.assertEqual(html.mimetype, "text/html")
         self.assertIn(b"Service health", html.data)
         self.assertIn("Accept", html.vary)
-        self.assertEqual(self.client.get(self.path, headers={"Accept": "*/*"}).mimetype, "application/json")
+        self.assertEqual(
+            self.client.get(self.path, headers={"Accept": "*/*"}).mimetype, "application/json"
+        )
 
     def test_failing_check(self):
         def fail_check():
@@ -83,11 +86,15 @@ class BasicHealthCheckTest(unittest.TestCase):
         self.assertEqual(list(data)[:2], ["status", "timestamp"])
         self.assertEqual([r["checker"] for r in data["results"]], ["fail_check", "healthy"])
         total = round(sum(item["duration_ms"] for item in data["results"]), 3)
-        self.assertEqual(data["summary"], {"total_duration_ms": total, "total": 2, "passed": 1, "failed": 1})
+        self.assertEqual(
+            data["summary"], {"total_duration_ms": total, "total": 2, "passed": 1, "failed": 1}
+        )
         self.assertEqual(data["failed_checks"], ["fail_check"])
         for result in data["results"]:
             self.assertGreaterEqual(result["duration_ms"], 0)
-            self.assertEqual(result["duration_ms"], self.hc.cache[result["checker"]]["duration_ms"])
+            self.assertEqual(
+                result["duration_ms"], self.hc.cache[result["checker"]]["duration_ms"]
+            )
         self.assertTrue(data["timestamp"].endswith("Z"))
         self.assertTrue(data["results"][0]["checked_at"].endswith("Z"))
         self.assertIn("expires_in_seconds", data["results"][0])
@@ -98,6 +105,7 @@ class BasicHealthCheckTest(unittest.TestCase):
         self.assertEqual(page.status_code, 500)
         self.assertIn(b"Service health", page.data)
         from healthcheck.dashboard import enable_dashboard
+
         metadata = {
             "PROJECT": "Orders & Co",
             "VERSION": "2.0.0",
@@ -113,22 +121,24 @@ class BasicHealthCheckTest(unittest.TestCase):
         self.assertEqual(html.status_code, 500)
         self.assertEqual(html.mimetype, "text/html")
         self.assertIn(b"Orders &amp; Co", html.data)
-        self.assertIn(b'Git commit</dt><dd>abc123</dd>', html.data)
-        self.assertIn(b'Build ID</dt><dd>0</dd>', html.data)
-        self.assertIn(b'&lt;script&gt;bad()&lt;/script&gt;', html.data)
-        self.assertNotIn(b'<script>', html.data)
+        self.assertIn(b"Git commit</dt><dd>abc123</dd>", html.data)
+        self.assertIn(b"Build ID</dt><dd>0</dd>", html.data)
+        self.assertIn(b"&lt;script&gt;bad()&lt;/script&gt;", html.data)
+        self.assertNotIn(b"<script>", html.data)
         self.assertIn(b'<script nonce="test-nonce">', html.data)
-        self.assertIn(b'Checked UTC', html.data)
+        self.assertIn(b"Checked UTC", html.data)
         self.assertIn(b'name="zone" value="local" checked', html.data)
         self.assertRegex(html.data, rb">[0-9]{1,2}:[0-9]{2} (AM|PM)</time>")
-        self.assertIn(b'Intl.DateTimeFormat', html.data)
+        self.assertIn(b"Intl.DateTimeFormat", html.data)
         self.assertTrue(self.client.get(self.path).json["timestamp"].endswith("Z"))
         self.assertEqual(html.data.count(b"<dt "), 3)
         self.assertEqual(self.client.get(self.path).json["application"], metadata)
         self.assertIn(b'title="fail_check">Fail</span>', html.data)
         self.assertEqual(self.client.get(self.path).json["failed_checks"], ["fail_check"])
         self.assertIn(b"Raw JSON", html.data)
-        self.assertEqual(self.client.get(self.path, headers={"Accept": "*/*"}).mimetype, "application/json")
+        self.assertEqual(
+            self.client.get(self.path, headers={"Accept": "*/*"}).mimetype, "application/json"
+        )
         self.hc.cache_handler = lambda: self.fail("unexpected cache read")
         fresh = self.hc.run_fresh(success_ttl=960)
         self.assertIsNot(fresh["healthy"], self.hc.cache["healthy"])
@@ -137,9 +147,8 @@ class BasicHealthCheckTest(unittest.TestCase):
 
 
 class BasicEnvironmentDumpTest(unittest.TestCase):
-
     def setUp(self):
-        self.path = '/e'
+        self.path = "/e"
         self.app = flask.Flask(__name__)
         self.hc = self._hc()
         self.client = self.app.test_client()
@@ -151,32 +160,34 @@ class BasicEnvironmentDumpTest(unittest.TestCase):
         def test_ok():
             return "OK"
 
+        self.app.config["CLIENT_SECRET"] = "sensitive"
         self.hc.add_section("test_func", test_ok)
 
         response = self.client.get(self.path)
         self.assertEqual(200, response.status_code)
         jr = flask.json.loads(response.data)
         self.assertEqual("OK", jr["test_func"])
+        self.assertIn("flask", {name.lower() for name in jr["python"]["packages"]})
+        self.assertEqual(jr["config"]["CLIENT_SECRET"], "********")
 
 
 class LazyHealthCheckTest(BasicHealthCheckTest):
-
     def setUp(self):
-        super(LazyHealthCheckTest, self).setUp()
+        super().setUp()
         self.hc.init_app(self.app, self.path)
 
     def _hc(self):
         return HealthCheck()
 
 
-class LazyEnvironmentDumpTest(unittest.TestCase):
-
+class LazyEnvironmentDumpTest(BasicEnvironmentDumpTest):
     def setUp(self):
-        super(LazyEnvironmentDumpTest, self).setUp()
+        super().setUp()
         self.hc.init_app(self.app, self.path)
 
     def _hc(self):
         return EnvironmentDump()
 
-if __name__ == '__main__':
+
+if __name__ == "__main__":
     unittest.main()

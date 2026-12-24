@@ -1,14 +1,14 @@
-Healthcheck
-----------
+# Healthcheck
 
-Healthcheck wraps a Flask app object and adds a way to write simple healthcheck
-functions that can be used to monitor your application. It's useful for
-asserting that your dependencies are up and running and your application can
-respond to HTTP requests. The Healthcheck functions are exposed via a user
-defined flask route so you can use an external monitoring application (monit,
-nagios, Runscope, etc.) to check the status and uptime of your application.
+Expose a Flask endpoint that runs dependency checks and returns JSON to
+monitoring clients or a self-contained dashboard to browsers.
 
-### Browser dashboard
+## Installation
+
+Use Python 3.10 or newer. Install from a checkout of this fork with
+`python -m pip install .` or `uv pip install .`.
+
+## Quick start
 
 ```python
 from flask import Flask
@@ -16,7 +16,27 @@ from healthcheck import HealthCheck
 
 app = Flask(__name__)
 health = HealthCheck(app, "/healthcheck")
+
+
+def configuration_loaded():
+    return bool(app.config.get("SERVICE_NAME")), "Service name configured"
+
+
+app.config["SERVICE_NAME"] = "orders"
+health.add_check(configuration_loaded)
 ```
+
+Save as `example.py` and run `flask --app example run`. Open
+`http://127.0.0.1:5000/healthcheck` or run
+`curl -H 'Accept: application/json' http://127.0.0.1:5000/healthcheck`.
+For an application factory, create `HealthCheck()` and register it later with
+`health.init_app(app, "/healthcheck")`.
+
+Each check returns a boolean and a JSON-serializable value. All checks passing
+returns HTTP 200. Any failure or exception returns HTTP 500 by default.
+Use distinct function names because the cache uses each function's name.
+
+## Browser dashboard
 
 Existing routes automatically serve the dashboard when the browser prefers
 HTML. No registration call is needed. Requests with no Accept header, wildcard
@@ -61,172 +81,54 @@ startup metadata outside the dashboard. The search order is `pyproject.toml`
 `__version__`, or `VERSION` values without executing code. Missing, malformed,
 and dynamic versions are skipped. The helper returns `None` if nothing matches.
 
-New in version 1.1: Healthcheck also gives you a simple Flask route to view
-information about your application's environment. By default, this includes
-data about the operating system, the Python environment, the current process,
-and the application config. You can customize which sections are included, or
-add your own sections to the output.
+## Caching and scheduled checks
 
-## Installing
+The default in-memory cache lasts 27 seconds for successes and 9 seconds
+for failures. Set `success_ttl` and `failed_ttl` in seconds. A callable
+`cache_handler` can return a mapping of previously saved check results.
 
-```
-pip install healthcheck
+For a scheduled refresh, call `health.run_fresh(success_ttl=960)` in an app
+context. This runs all checks without reading the existing cache or invoking
+HTTP handlers. The caller owns persistence and alerting. Use
+`healthcheck.format_results(results.values())` to format a snapshot from
+the returned mapping. Summary duration is the sum of checker durations.
 
-```
+## Environment diagnostics
 
-## Usage
-
-Here's an example of basic usage:
-
-```python
-from flask import Flask
-from healthcheck import HealthCheck, EnvironmentDump
-
-app = Flask(__name__)
-
-# wrap the flask app and give a heathcheck url
-health = HealthCheck(app, "/healthcheck")
-envdump = EnvironmentDump(app, "/environment")
-
-# add your own check function to the healthcheck
-def redis_available():
-    client = _redis_client()
-    info = client.info()
-    return True, "redis ok"
-
-health.add_check(redis_available)
-
-# add your own data to the environment dump
-def application_data():
-	return {"maintainer": "Frank Stratton",
-	        "git_repo": "https://github.com/Runscope/healthcheck"}
-
-envdump.add_section("application", application_data)
-```
-
-To run all of your check functions, make a request to the healthcheck URL
-you specified, like this:
-
-```
-curl "http://localhost:5000/healthcheck"
-```
-
-And to view the environment data, make a check to the URL you specified for
-EnvironmentDump:
-
-```
-curl "http://localhost:5000/environment"
-```
-
-## The HealthCheck class
-
-### Check Functions
-
-Check functions take no arguments and should return a tuple of (bool, str).
-The boolean is whether or not the check passed. The message is any string or
-output that should be rendered for this check. Useful for error
-messages/debugging.
+`EnvironmentDump` is optional and independent of the health route. Its default
+sections include process environment, configuration, operating system, and
+installed packages. Protect this endpoint. Key-based masking cannot guarantee
+that all sensitive values are removed. To expose only a custom section, disable
+the built-in sections.
 
 ```python
-# add check functions
-def addition_works():
+from healthcheck import EnvironmentDump
 
-	if 1 + 1 == 2:
-		return True, "addition works"
-	else:
-		return False, "the universe is broken"
+diagnostics = EnvironmentDump(
+    app,
+    "/environment",
+    include_os=False,
+    include_python=False,
+    include_process=False,
+    include_config=False,
+)
+diagnostics.add_section("application", lambda: {"name": app.name})
 ```
 
-Any exceptions that get thrown by your code will be caught and handled as
-errors in the healthcheck:
+## Development
 
-```python
-# add check functions
-def throws_exception():
-	bad_var = None
-	bad_var['explode']
+Use uv 0.12.x to install the locked development environment and run checks.
 
+```sh
+uv sync --locked
+uv run --locked ruff check .
+uv run --locked ruff format --check .
+uv run --locked pytest
+uv build
 ```
 
-Will output:
-
-```json
-{
-	"status": "failure",
-		"results": [
-		{
-			"output": "'NoneType' object has no attribute '__getitem__'",
-			"checker": "throws_exception",
-			"passed": false
-		}
-	]
-}
-```
-
-Note, all checkers will get run and all failures will be reported. It's
-intended that they are all separate checks and if any one fails the
-healthcheck overall is failed.
-
-### Caching
-
-In Runscope's infrastructure, the /healthcheck endpoint is hit surprisingly
-often. haproxy runs on every server, and each haproxy hits every healthcheck
-twice a minute. (So if we have 30 servers in our infrastructure, that's 60
-healthchecks per minute to every Flask service.) Plus, monit hits every
-healthcheck 6 times a minute. 
-
-To avoid putting too much strain on backend services, health check results can
-be cached in process memory. By default, health checks that succeed are cached
-for 27 seconds, and failures are cached for 9 seconds. These can be overridden
-with the `success_ttl` and `failed_ttl` parameters. If you don't want to use
-the cache at all, initialize the Healthcheck object with `success_ttl=None,
-failed_ttl=None`.
-
-### Customizing
-
-You can customize the status codes, headers, and output format for success and
-failure responses.
-
-## The EnvironmentDump class
-
-### Built-in data sections
-
-By default, EnvironmentDump data includes these 4 sections:
-
-* `os`: information about your operating system.
-* `python`: information about your Python executable, Python path, and
-installed packages.
-* `process`: information about the currently running Python process, including
-the PID, command line arguments, and all environment variables.
-* `config`: information about your Flask app's configuration, pulled from
-`app.config`.
-
-Some of the data is scrubbed to avoid accidentally exposing passwords or access
-keys/tokens. Config keys and environment variable names are scanned for `key`,
-`token`, or `pass`. If those strings are present in the name of the variable,
-the value is not included.
-
-### Disabling built-in data sections
-
-For security reasons, you may want to disable an entire section. You can
-disable sections when you instantiate the `EnvironmentDump` object, like this:
-
-```python
-envdump = EnvironmentDump(app, "/environment",
-                          include_python=False, include_os=False,
-                          include_process=False, include_config=False)
-```
-
-### Adding custom data sections
-
-You can add a new section to the output by registering a function of your own.
-Here's an example of how this would be used:
-
-```python
-def application_data():
-	return {"maintainer": "Frank Stratton",
-	        "git_repo": "https://github.com/Runscope/healthcheck"}
-
-envdump = EnvironmentDump(app, "/environment")
-envdump.add_section("application", application_data)
-```
+CI exercises the installed package on Python 3.10 through 3.14. To reproduce
+that check locally, run `uv sync --locked --no-editable` followed by
+`uv run --no-sync python -I -m pytest --import-mode=importlib`. Both the
+source archive and wheel are written to `dist/`. The dashboard template
+ships inside the package.
